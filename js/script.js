@@ -1,156 +1,109 @@
 /* =========================================================================
    BRIJESH KUMAR CHOUDHURY — PORTFOLIO
-   Vanilla JS, no dependencies. Everything degrades gracefully: if JS fails
-   to load, the page is still fully readable and navigable.
+   Vanilla JS, no dependencies. If this file fails to load, the pages are
+   still fully readable and every link works.
    ========================================================================= */
 (function () {
   'use strict';
 
-  /* ---------------------------------------------------------------------
-     1. THEME TOGGLE
-     Stores the choice in localStorage. If nothing is stored, the CSS
-     prefers-color-scheme rule handles it, so we leave data-theme unset.
-     --------------------------------------------------------------------- */
   var root = document.documentElement;
-  var themeToggle = document.getElementById('themeToggle');
+  var reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var $ = function (id) { return document.getElementById(id); };
 
-  function currentTheme() {
-    var stored = null;
-    try { stored = localStorage.getItem('theme'); } catch (e) { /* private mode */ }
-    if (stored) return stored;
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  /* ---------------------------------------------------------------------
+     1. THEME
+     The site is dark by default. A visitor's choice is saved, and a small
+     script in each page's <head> re-applies it before the page is drawn.
+     --------------------------------------------------------------------- */
+  var themeToggle = $('themeToggle');
+
+  function isLight() { return root.getAttribute('data-theme') === 'light'; }
+  function labelToggle() {
+    var text = isLight() ? 'Switch to dark theme' : 'Switch to light theme';
+    themeToggle.setAttribute('aria-label', text);
+    themeToggle.title = text;
   }
-
-  function applyTheme(theme) {
-    root.setAttribute('data-theme', theme);
-    if (themeToggle) themeToggle.setAttribute('aria-pressed', String(theme === 'dark'));
-    try { localStorage.setItem('theme', theme); } catch (e) { /* ignore */ }
-  }
-
-  // Re-apply a saved choice on load, so it carries across pages and reloads
-  try {
-    var savedTheme = localStorage.getItem('theme');
-    if (savedTheme) root.setAttribute('data-theme', savedTheme);
-  } catch (e) { /* private mode */ }
-
-  // Reflect the starting state on the button without forcing data-theme
   if (themeToggle) {
-    themeToggle.setAttribute('aria-pressed', String(currentTheme() === 'dark'));
+    labelToggle();
     themeToggle.addEventListener('click', function () {
-      applyTheme(currentTheme() === 'dark' ? 'light' : 'dark');
+      var next = isLight() ? 'dark' : 'light';
+      root.setAttribute('data-theme', next);
+      try { localStorage.setItem('site-theme', next); } catch (e) { /* private mode */ }
+      labelToggle();
     });
   }
 
   /* ---------------------------------------------------------------------
-     2. MOBILE NAV
+     2. MOBILE MENU
      --------------------------------------------------------------------- */
-  var navToggle = document.getElementById('navToggle');
-  var navLinks  = document.getElementById('navLinks');
-
-  function closeNav() {
-    if (!navLinks || !navToggle) return;
-    navLinks.classList.remove('is-open');
-    navToggle.setAttribute('aria-expanded', 'false');
-  }
+  var navToggle = $('navToggle');
+  var navLinks  = $('navLinks');
 
   if (navToggle && navLinks) {
+    var setMenu = function (open) {
+      navLinks.classList.toggle('is-open', open);
+      navToggle.setAttribute('aria-expanded', String(open));
+    };
     navToggle.addEventListener('click', function () {
-      var isOpen = navLinks.classList.toggle('is-open');
-      navToggle.setAttribute('aria-expanded', String(isOpen));
+      setMenu(!navLinks.classList.contains('is-open'));
     });
-
-    // Close after choosing a destination
     navLinks.addEventListener('click', function (e) {
-      if (e.target.closest('a')) closeNav();
+      if (e.target.closest('a')) setMenu(false);
     });
-
-    // Close on Escape, and return focus to the button
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && navLinks.classList.contains('is-open')) {
-        closeNav();
+        setMenu(false);
         navToggle.focus();
       }
     });
-
-    // Close when clicking outside the menu
     document.addEventListener('click', function (e) {
-      if (!navLinks.classList.contains('is-open')) return;
-      if (!e.target.closest('#navLinks') && !e.target.closest('#navToggle')) closeNav();
+      if (!e.target.closest('.nav')) setMenu(false);
     });
   }
 
   /* ---------------------------------------------------------------------
-     3. REVEAL ON SCROLL
-     Elements marked [data-reveal] fade up as they enter the viewport.
-     Users who prefer reduced motion get everything shown immediately.
+     3. CURRENT SECTION IN THE NAV
      --------------------------------------------------------------------- */
-  var revealEls = document.querySelectorAll('[data-reveal]');
-  var prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  if (prefersReducedMotion || !('IntersectionObserver' in window)) {
-    revealEls.forEach(function (el) { el.classList.add('in-view'); });
-  } else {
-    var revealObserver = new IntersectionObserver(function (entries) {
+  var linkFor = {};
+  document.querySelectorAll('.nav-link[href^="#"]').forEach(function (link) {
+    linkFor[link.getAttribute('href').slice(1)] = link;
+  });
+  if ('IntersectionObserver' in window) {
+    var navObserver = new IntersectionObserver(function (entries) {
       entries.forEach(function (entry) {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('in-view');
-          revealObserver.unobserve(entry.target); // animate once only
-        }
+        var link = linkFor[entry.target.id];
+        if (!link) return;
+        link.classList.toggle('is-active', entry.isIntersecting);
+        if (entry.isIntersecting) link.setAttribute('aria-current', 'true');
+        else link.removeAttribute('aria-current');
       });
-    }, { threshold: 0.12, rootMargin: '0px 0px -40px 0px' });
-
-    revealEls.forEach(function (el) { revealObserver.observe(el); });
+    }, { rootMargin: '-45% 0px -50% 0px' });
+    document.querySelectorAll('main section[id]').forEach(function (s) { navObserver.observe(s); });
   }
 
   /* ---------------------------------------------------------------------
-     4. ACTIVE NAV LINK
-     Highlights whichever section is currently in view.
+     4. LIME BAND — slides sideways as the page scrolls
      --------------------------------------------------------------------- */
-  var sections = document.querySelectorAll('main section[id]');
-  var linkMap = {};
-  document.querySelectorAll('.nav-link').forEach(function (link) {
-    var href = link.getAttribute('href');
-    if (href && href.charAt(0) === '#') linkMap[href.slice(1)] = link;
-  });
-
-  if ('IntersectionObserver' in window && sections.length) {
-    var navObserver = new IntersectionObserver(function (entries) {
-      entries.forEach(function (entry) {
-        var link = linkMap[entry.target.id];
-        if (!link) return;
-        if (entry.isIntersecting) {
-          Object.keys(linkMap).forEach(function (key) {
-            linkMap[key].classList.remove('is-active');
-            linkMap[key].removeAttribute('aria-current');
-          });
-          link.classList.add('is-active');
-          link.setAttribute('aria-current', 'true');
-        }
-      });
-    }, { rootMargin: '-45% 0px -50% 0px' });
-
-    sections.forEach(function (section) { navObserver.observe(section); });
+  var bandTrack = $('bandTrack');
+  if (bandTrack && !reducedMotion) {
+    var moveBand = function () {
+      bandTrack.style.setProperty('--band-x', (24 - window.scrollY * 0.45).toFixed(1));
+    };
+    window.addEventListener('scroll', function () { window.requestAnimationFrame(moveBand); }, { passive: true });
+    moveBand();
   }
 
   /* ---------------------------------------------------------------------
      5. COPY EMAIL
-     Clipboard API with a textarea fallback for older browsers.
      --------------------------------------------------------------------- */
-  var copyBtn   = document.getElementById('copyEmailBtn');
-  var copyLabel = document.getElementById('copyEmailLabel');
-
-  function flashLabel(message) {
-    if (!copyLabel) return;
-    var original = 'Copy email address';
-    copyLabel.textContent = message;
-    setTimeout(function () { copyLabel.textContent = original; }, 2000);
-  }
+  var copyBtn = $('copyEmailBtn');
+  var copyLabel = $('copyEmailLabel');
 
   function legacyCopy(text) {
     var field = document.createElement('textarea');
     field.value = text;
     field.setAttribute('readonly', '');
-    field.style.position = 'absolute';
+    field.style.position = 'fixed';
     field.style.left = '-9999px';
     document.body.appendChild(field);
     field.select();
@@ -160,322 +113,220 @@
     return ok;
   }
 
-  if (copyBtn) {
+  if (copyBtn && copyLabel) {
+    var copyText = copyLabel.textContent;
+    var copyTimer;
+    var showCopy = function (ok) {
+      copyLabel.textContent = ok ? 'Email copied' : 'Select the address to copy it';
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(function () { copyLabel.textContent = copyText; }, 2200);
+    };
     copyBtn.addEventListener('click', function () {
-      var email = copyBtn.getAttribute('data-email') || '';
+      var email = copyBtn.getAttribute('data-email');
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(email)
-          .then(function () { flashLabel('Copied ✓'); })
-          .catch(function () { flashLabel(legacyCopy(email) ? 'Copied ✓' : 'Press Ctrl+C'); });
+          .then(function () { showCopy(true); })
+          .catch(function () { showCopy(legacyCopy(email)); });
       } else {
-        flashLabel(legacyCopy(email) ? 'Copied ✓' : 'Press Ctrl+C');
+        showCopy(legacyCopy(email));
       }
     });
   }
 
   /* ---------------------------------------------------------------------
-     6. BACK TO TOP + FOOTER YEAR
+     6. SMALL THINGS — footer year, back to top, open all roles for print
      --------------------------------------------------------------------- */
-  var backToTop = document.getElementById('backToTop');
-  if (backToTop) {
-    backToTop.addEventListener('click', function () {
-      window.scrollTo({
-        top: 0,
-        behavior: prefersReducedMotion ? 'auto' : 'smooth'
-      });
+  if ($('year')) $('year').textContent = String(new Date().getFullYear());
+  if ($('backToTop')) {
+    $('backToTop').addEventListener('click', function () {
+      window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
     });
   }
-
-  var yearEl = document.getElementById('year');
-  if (yearEl) yearEl.textContent = String(new Date().getFullYear());
-
-  /* =====================================================================
-     INTERACTION LAYER
-     Everything below is decoration. It is skipped entirely for users who
-     prefer reduced motion, and the pointer-based effects are skipped on
-     touch devices where they make no sense.
-     ===================================================================== */
-
-  var hasFinePointer = window.matchMedia('(pointer: fine)').matches;
-
-  /* ---------------------------------------------------------------------
-     7. SCROLL PROGRESS BAR
-     --------------------------------------------------------------------- */
-  var progressBar = document.getElementById('scrollProgress');
-  if (progressBar) {
-    var ticking = false;
-    var updateProgress = function () {
-      var scrollable = document.documentElement.scrollHeight - window.innerHeight;
-      var pct = scrollable > 0 ? (window.scrollY / scrollable) * 100 : 0;
-      progressBar.style.width = Math.min(100, Math.max(0, pct)) + '%';
-      ticking = false;
-    };
-    // rAF-throttled so we never do layout work more than once per frame
-    window.addEventListener('scroll', function () {
-      if (!ticking) { window.requestAnimationFrame(updateProgress); ticking = true; }
-    }, { passive: true });
-    updateProgress();
-  }
-
-  /* ---------------------------------------------------------------------
-     8. HERO HEADLINE — word-by-word reveal
-     Splits on whitespace and wraps each word in a span with a stagger index.
-     --------------------------------------------------------------------- */
-  document.querySelectorAll('[data-split]').forEach(function (el) {
-    if (prefersReducedMotion) return;
-    var words = el.textContent.trim().split(/\s+/);
-    el.textContent = '';
-    words.forEach(function (word, i) {
-      var span = document.createElement('span');
-      span.className = 'word';
-      span.style.setProperty('--i', i);
-      span.textContent = word;
-      el.appendChild(span);
-      // real space between words so text still wraps and copies correctly
-      if (i < words.length - 1) el.appendChild(document.createTextNode(' '));
-    });
+  window.addEventListener('beforeprint', function () {
+    document.querySelectorAll('details').forEach(function (d) { d.open = true; });
   });
 
   /* ---------------------------------------------------------------------
-     9. STAGGERED REVEALS
-     Gives sibling [data-reveal] items a small cascading delay.
+     7. INTERACTIVE CURSOR
+     Mouse only, and only if the visitor hasn't asked for reduced motion.
+     classify() decides what the ring should become from whatever is under
+     the pointer; frame() eases the ring towards that shape.
      --------------------------------------------------------------------- */
-  if (!prefersReducedMotion) {
-    ['.work-grid', '.skills-grid', '.timeline'].forEach(function (selector) {
-      var parent = document.querySelector(selector);
-      if (!parent) return;
-      parent.querySelectorAll('[data-reveal]').forEach(function (el, i) {
-        el.style.transitionDelay = (i * 90) + 'ms';
-      });
-    });
-  }
+  var dot = $('cursorDot');
+  var ring = $('cursorRing');
+  var ringLabel = $('cursorLabel');
+  var stage = $('stage');
+  var paused = false;                        // true while the video dialog is open
 
-  /* ---------------------------------------------------------------------
-     10. CUSTOM CURSOR
-     A dot that tracks precisely, and a ring that lags behind it slightly.
-     --------------------------------------------------------------------- */
-  var cursorDot   = document.getElementById('cursorDot');
-  var cursorRing  = document.getElementById('cursorRing');
-  var cursorLabel = document.getElementById('cursorLabel');
+  if (dot && ring && !reducedMotion && window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+    var FREE = 38, LABEL = 104, LENS = 190;
+    var mx = 0, my = 0;                      // the real pointer
+    var x = 0, y = 0, w = FREE, h = FREE, r = FREE / 2;   // the ring, eased
+    var lens = 0;                            // radius of the colour window
+    var now = { mode: 'free' };
+    var running = false;
+    var pressed = false;
 
-  if (hasFinePointer && !prefersReducedMotion && cursorDot && cursorRing) {
-    root.classList.add('has-custom-cursor');
+    var classify = function (el) {
+      if (!el || !el.closest) return { mode: 'free' };
+      var onLime = !!el.closest('[data-tone="lime"]');
+      var button = el.closest('.btn');
+      var dotInk = button ? button.classList.contains('btn-lime') || (onLime && !button.classList.contains('btn-dark'))
+                          : onLime;
+      var s = { mode: 'free', ringInk: onLime, dotInk: dotInk };
 
-    var mouseX = 0, mouseY = 0;        // true pointer position
-    var ringX  = 0, ringY  = 0;        // eased ring position
-    var lastX  = 0, lastY  = 0;        // previous frame, for velocity
-    var started = false;
+      var labelled = el.closest('[data-cursor]');
+      if (labelled) { s.mode = 'label'; s.text = labelled.getAttribute('data-cursor'); return s; }
 
-    // Anything worth reacting to. data-cursor supplies the label text.
-    var INTERACTIVE = 'a, button, .work-card, .chip-list li, [data-cursor]';
+      var action = el.closest('a, button, summary');
+      if (action) { s.mode = 'wrap'; s.el = action; return s; }
 
-    document.addEventListener('mousemove', function (e) {
-      mouseX = e.clientX;
-      mouseY = e.clientY;
-      // Place both instantly on the very first move, so nothing flies in from 0,0
-      if (!started) {
-        ringX = mouseX; ringY = mouseY; started = true;
-        // stay hidden until the pointer is actually on the page
-        cursorDot.classList.remove('is-hidden');
-        cursorRing.classList.remove('is-hidden');
+      if (el.closest('#stage')) { s.mode = 'lens'; s.dotInk = true; return s; }
+
+      var text = el.closest('h1, h2, h3, p, dt, dd, .role-detail li, .skill-rows li');
+      if (text) { s.mode = 'text'; s.size = parseFloat(getComputedStyle(el).fontSize) || 18; }
+      return s;
+    };
+
+    var apply = function (next) {
+      if (now.el && now.el !== next.el) now.el.style.translate = '';
+      now = next;
+      ring.dataset.mode = dot.dataset.mode = next.mode;
+      ring.classList.toggle('on-lime', !!next.ringInk);
+      dot.classList.toggle('on-lime', !!next.dotInk);
+      if (next.text) ringLabel.textContent = next.text;   // keep old text while fading out
+    };
+
+    var ease = function (from, to, k) { return from + (to - from) * k; };
+
+    var frame = function () {
+      var tx = mx, ty = my, tw = FREE, th = FREE, tr = FREE / 2, follow = 0.2;
+
+      if (now.mode === 'wrap' && now.el.isConnected) {
+        var box = now.el.getBoundingClientRect();
+        var pad = now.el.classList.contains('btn') || now.el.classList.contains('icon-btn') ? 5 : 8;
+        var cx = box.left + box.width / 2, cy = box.top + box.height / 2;
+        tx = cx; ty = cy; tw = box.width + pad * 2; th = box.height + pad * 2;
+        tr = Math.min((parseFloat(getComputedStyle(now.el).borderTopLeftRadius) || 8) + pad, th / 2);
+        follow = 0.26;
+        // Buttons lean a few pixels towards the pointer
+        if (now.el.matches('.btn:not(.reel-open), .icon-btn')) {
+          now.el.style.translate = ((mx - cx) * 0.1).toFixed(1) + 'px ' + ((my - cy) * 0.16).toFixed(1) + 'px';
+        }
+      } else if (now.mode === 'label') {
+        tw = th = LABEL; tr = LABEL / 2;
+      } else if (now.mode === 'lens') {
+        tw = th = LENS; tr = LENS / 2;
+      } else if (now.mode === 'text') {
+        tw = 4; th = now.size * 1.2; tr = 2; follow = 0.45;
       }
-      cursorDot.style.transform = 'translate(' + mouseX + 'px,' + mouseY + 'px)';
+      if (pressed && now.mode !== 'text') { tw *= 0.92; th *= 0.92; }
+
+      var px = x, py = y;
+      x = ease(x, tx, follow); y = ease(y, ty, follow);
+      w = ease(w, tw, 0.22); h = ease(h, th, 0.22); r = ease(r, tr, 0.22);
+
+      var turn = '';
+      if (now.mode === 'free') {             // stretch along the direction of travel
+        var vx = x - px, vy = y - py, speed = Math.min(Math.hypot(vx, vy), 40);
+        if (speed > 0.4) {
+          turn = ' rotate(' + Math.atan2(vy, vx).toFixed(3) + 'rad) scale(' + (1 + speed / 80).toFixed(3) + ',' + (1 - speed / 160).toFixed(3) + ')';
+        }
+      }
+      ring.style.width = w.toFixed(1) + 'px';
+      ring.style.height = h.toFixed(1) + 'px';
+      ring.style.borderRadius = r.toFixed(1) + 'px';
+      ring.style.transform = 'translate(' + (x - w / 2).toFixed(1) + 'px,' + (y - h / 2).toFixed(1) + 'px)' + turn;
+      dot.style.transform = 'translate(' + mx + 'px,' + my + 'px)';
+
+      if (stage) {
+        var wasOpen = lens > 0.5;
+        lens = ease(lens, now.mode === 'lens' ? w / 2 : 0, 0.24);
+        if (lens > 0.5 || wasOpen) {
+          var sb = stage.getBoundingClientRect();
+          stage.style.setProperty('--lens-x', (x - sb.left).toFixed(1) + 'px');
+          stage.style.setProperty('--lens-y', (y - sb.top).toFixed(1) + 'px');
+          stage.style.setProperty('--lens-r', (lens > 0.5 ? lens : 0).toFixed(1) + 'px');
+        }
+      }
+      window.requestAnimationFrame(frame);
+    };
+
+    var show = function (visible) {
+      dot.classList.toggle('is-hidden', !visible);
+      ring.classList.toggle('is-hidden', !visible);
+    };
+
+    document.addEventListener('pointermove', function (e) {
+      if (e.pointerType !== 'mouse' || paused) return;
+      mx = e.clientX; my = e.clientY;
+      if (!running) {                        // first move: appear in place, not from the corner
+        running = true; x = mx; y = my;
+        window.requestAnimationFrame(frame);
+      }
+      root.classList.add('has-custom-cursor');
+      show(true);
+      apply(classify(e.target));
     }, { passive: true });
 
-    /* Ring eases toward the pointer and stretches slightly along its direction
-       of travel — the faster you move, the more it elongates. */
-    (function animateRing() {
-      ringX += (mouseX - ringX) * 0.16;
-      ringY += (mouseY - ringY) * 0.16;
+    // The page can move under a still pointer, so check again while scrolling
+    window.addEventListener('scroll', function () {
+      if (running && !paused) apply(classify(document.elementFromPoint(mx, my)));
+    }, { passive: true });
 
-      var vx = ringX - lastX;
-      var vy = ringY - lastY;
-      lastX = ringX; lastY = ringY;
-
-      var speed = Math.min(Math.sqrt(vx * vx + vy * vy), 40);
-      var stretch = 1 + speed / 90;          // up to ~1.44x
-      var squash  = 1 - speed / 220;         // conserve area
-      var angle   = (Math.atan2(vy, vx) * 180) / Math.PI;
-
-      // Skip the stretch while a label is showing, so the disc stays a clean circle
-      var deform = cursorRing.classList.contains('is-labeled')
-        ? ''
-        : ' rotate(' + angle + 'deg) scale(' + stretch + ',' + squash + ')';
-
-      cursorRing.style.transform = 'translate(' + ringX + 'px,' + ringY + 'px)' + deform;
-      // Counter-rotate the label so text never tilts
-      if (cursorLabel) cursorLabel.style.transform = deform ? 'rotate(' + -angle + 'deg)' : '';
-
-      window.requestAnimationFrame(animateRing);
-    })();
-
-    // ---- Hover state, with contextual label ----
-    function enter(el) {
-      cursorRing.classList.add('is-hovering');
-      cursorDot.classList.add('is-hovering');
-      var label = el.getAttribute('data-cursor');
-      if (label && cursorLabel) {
-        cursorLabel.textContent = label;
-        cursorRing.classList.add('is-labeled');
-      }
-    }
-    function leave() {
-      cursorRing.classList.remove('is-hovering', 'is-labeled');
-      cursorDot.classList.remove('is-hovering');
-      if (cursorLabel) cursorLabel.textContent = '';
-    }
-
-    document.addEventListener('mouseover', function (e) {
-      var el = e.target.closest(INTERACTIVE);
-      if (el) enter(el);
+    document.addEventListener('pointerdown', function (e) {
+      if (e.pointerType !== 'mouse' || paused) return;
+      pressed = true;
+      var pulse = document.createElement('span');
+      pulse.className = 'cursor-pulse' + (now.ringInk || now.mode === 'lens' ? ' on-lime' : '');
+      pulse.style.left = e.clientX + 'px';
+      pulse.style.top = e.clientY + 'px';
+      pulse.addEventListener('animationend', function () { pulse.remove(); });
+      document.body.appendChild(pulse);
     });
-    document.addEventListener('mouseout', function (e) {
-      var el = e.target.closest(INTERACTIVE);
-      // Ignore moves that stay inside the same element
-      if (el && !el.contains(e.relatedTarget)) leave();
-    });
-
-    // ---- Press feedback ----
-    document.addEventListener('mousedown', function () { cursorRing.classList.add('is-pressed'); });
-    document.addEventListener('mouseup',   function () { cursorRing.classList.remove('is-pressed'); });
-
-    // ---- Hide when the pointer leaves the window ----
-    document.addEventListener('mouseleave', function () {
-      cursorDot.classList.add('is-hidden');
-      cursorRing.classList.add('is-hidden');
-    });
-    document.addEventListener('mouseenter', function () {
-      cursorDot.classList.remove('is-hidden');
-      cursorRing.classList.remove('is-hidden');
-    });
+    window.addEventListener('pointerup', function () { pressed = false; });
+    window.addEventListener('pointercancel', function () { pressed = false; });
+    root.addEventListener('pointerleave', function () { show(false); apply({ mode: 'free' }); });
   }
 
   /* ---------------------------------------------------------------------
-     11. MAGNETIC BUTTONS
-     The button drifts a few pixels toward the cursor as it approaches.
+     8. VIDEO REEL
+     Native <dialog>: Escape and keeping focus inside come for free. The
+     dialog sits above everything, custom cursor included, so the normal
+     pointer comes back while it is open.
      --------------------------------------------------------------------- */
-  if (hasFinePointer && !prefersReducedMotion) {
-    document.querySelectorAll('[data-magnetic]').forEach(function (el) {
-      el.addEventListener('mousemove', function (e) {
-        var rect = el.getBoundingClientRect();
-        var dx = e.clientX - (rect.left + rect.width / 2);
-        var dy = e.clientY - (rect.top + rect.height / 2);
-        el.style.transform = 'translate(' + (dx * 0.22) + 'px,' + (dy * 0.3) + 'px)';
-      });
-      el.addEventListener('mouseleave', function () {
-        el.style.transform = 'translate(0,0)';
-      });
-    });
-  }
-
-  /* ---------------------------------------------------------------------
-     12. WORK CARD SPOTLIGHT
-     Feeds the cursor position into CSS custom properties on the card.
-     --------------------------------------------------------------------- */
-  if (hasFinePointer) {
-    document.querySelectorAll('[data-spotlight]').forEach(function (card) {
-      card.addEventListener('mousemove', function (e) {
-        var rect = card.getBoundingClientRect();
-        card.style.setProperty('--mx', (e.clientX - rect.left) + 'px');
-        card.style.setProperty('--my', (e.clientY - rect.top) + 'px');
-      });
-    });
-  }
-
-  /* ---------------------------------------------------------------------
-     13. FLOATING NAV
-     The nav lives inside the landing frame. Once its shell scrolls out of
-     view, the header detaches into a fixed, blurred pill at the top.
-     --------------------------------------------------------------------- */
-  var siteHeader = document.querySelector('.site-header');
-  var navShell   = document.getElementById('navShell');
-
-  if (siteHeader && navShell && 'IntersectionObserver' in window) {
-    new IntersectionObserver(function (entries) {
-      var floating = !entries[0].isIntersecting;
-      siteHeader.classList.toggle('is-floating', floating);
-      if (!floating) closeNav();
-    }, { threshold: 0 }).observe(navShell);
-  }
-
-  /* ---------------------------------------------------------------------
-     14. HERO PARALLAX
-     Layers marked [data-depth] drift against the pointer — deeper numbers
-     move further, so the glass cards feel closer than the portrait.
-     Uses the CSS `translate` property, which stacks with the bob and
-     entrance animations (those use `transform`) instead of overwriting them.
-     --------------------------------------------------------------------- */
-  var heroPanel = document.getElementById('heroPanel');
-
-  if (heroPanel && hasFinePointer && !prefersReducedMotion) {
-    var layers = heroPanel.querySelectorAll('[data-depth]');
-
-    heroPanel.addEventListener('mousemove', function (e) {
-      var rect = heroPanel.getBoundingClientRect();
-      var nx = (e.clientX - rect.left) / rect.width - 0.5;   // -0.5 … 0.5
-      var ny = (e.clientY - rect.top) / rect.height - 0.5;
-      layers.forEach(function (layer) {
-        var depth = parseFloat(layer.getAttribute('data-depth')) || 0;
-        layer.style.translate = (-nx * depth) + 'px ' + (-ny * depth) + 'px';
-      });
-    });
-
-    heroPanel.addEventListener('mouseleave', function () {
-      layers.forEach(function (layer) { layer.style.translate = '0px 0px'; });
-    });
-  }
-
-  /* ---------------------------------------------------------------------
-     15. REEL DIALOG
-     Native <dialog>: Escape and focus-trapping come for free.
-     --------------------------------------------------------------------- */
-  var reelOpen   = document.getElementById('reelOpen');
-  var reelDialog = document.getElementById('reelDialog');
-  var reelVideo  = document.getElementById('reelVideo');
-  var reelClose  = document.getElementById('reelClose');
+  var reelOpen = $('reelOpen'), reelDialog = $('reelDialog'), reelVideo = $('reelVideo');
 
   if (reelOpen && reelDialog && reelVideo && typeof reelDialog.showModal === 'function') {
     var tabs = reelDialog.querySelectorAll('.reel-tab');
-    var hadCustomCursor = false;
 
-    function loadClip(tab, autoplay) {
+    var loadClip = function (tab) {
       tabs.forEach(function (t) { t.setAttribute('aria-pressed', String(t === tab)); });
       reelVideo.poster = tab.getAttribute('data-poster');
       reelVideo.src = tab.getAttribute('data-src');
-      if (autoplay) {
-        var p = reelVideo.play();
-        if (p && p.catch) p.catch(function () { /* autoplay blocked — controls are there */ });
-      }
-    }
+      var p = reelVideo.play();
+      if (p && p.catch) p.catch(function () { /* autoplay blocked: the controls are there */ });
+    };
 
     reelOpen.addEventListener('click', function () {
-      // The dialog renders in the browser's top layer, above the custom cursor,
-      // so hand back the native pointer while it's open.
-      hadCustomCursor = root.classList.contains('has-custom-cursor');
+      paused = true;
       root.classList.remove('has-custom-cursor');
       reelDialog.showModal();
-      var active = reelDialog.querySelector('.reel-tab[aria-pressed="true"]') || tabs[0];
-      loadClip(active, true);
+      loadClip(reelDialog.querySelector('.reel-tab[aria-pressed="true"]') || tabs[0]);
     });
-
     tabs.forEach(function (tab) {
-      tab.addEventListener('click', function () { loadClip(tab, true); });
+      tab.addEventListener('click', function () { loadClip(tab); });
     });
-
-    reelClose.addEventListener('click', function () { reelDialog.close(); });
-
-    // Click on the dimmed backdrop closes it
+    $('reelClose').addEventListener('click', function () { reelDialog.close(); });
     reelDialog.addEventListener('click', function (e) {
-      if (e.target === reelDialog) reelDialog.close();
+      if (e.target === reelDialog) reelDialog.close();       // click on the backdrop
     });
-
     reelDialog.addEventListener('close', function () {
       reelVideo.pause();
-      reelVideo.removeAttribute('src');   // stop downloading
+      reelVideo.removeAttribute('src');                      // stop downloading
       reelVideo.load();
-      if (hadCustomCursor) root.classList.add('has-custom-cursor');
+      paused = false;
       reelOpen.focus();
     });
   }
-
 })();
