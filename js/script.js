@@ -27,6 +27,12 @@
     try { localStorage.setItem('theme', theme); } catch (e) { /* ignore */ }
   }
 
+  // Re-apply a saved choice on load, so it carries across pages and reloads
+  try {
+    var savedTheme = localStorage.getItem('theme');
+    if (savedTheme) root.setAttribute('data-theme', savedTheme);
+  } catch (e) { /* private mode */ }
+
   // Reflect the starting state on the button without forcing data-theme
   if (themeToggle) {
     themeToggle.setAttribute('aria-pressed', String(currentTheme() === 'dark'));

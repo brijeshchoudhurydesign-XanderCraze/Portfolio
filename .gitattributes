@@ -1,0 +1,5 @@
+# Never let Git change line endings inside binary files
+*.pdf binary
+*.jpg binary
+*.png binary
+*.mp4 binary
